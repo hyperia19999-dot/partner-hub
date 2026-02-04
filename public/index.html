@@ -91,13 +91,54 @@
     </div>
     
     <div class="tabs">
-      <div class="tab active" data-tab="requests" onclick="switchTab('requests')">📋 需求任務</div>
+      <div class="tab active" data-tab="overview" onclick="switchTab('overview')">🏠 總覽</div>
+      <div class="tab" data-tab="requests" onclick="switchTab('requests')">📋 需求任務</div>
       <div class="tab" data-tab="schedules" onclick="switchTab('schedules')">📅 行程安排</div>
       <div class="tab" data-tab="meetings" onclick="switchTab('meetings')">📝 會議記錄</div>
       <div class="tab" data-tab="thoughts" onclick="switchTab('thoughts')">💭 想法牆</div>
     </div>
     
-    <div class="tab-content active" id="tab-requests">
+    <!-- 總覽頁 -->
+    <div class="tab-content active" id="tab-overview">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🏠 日程總覽</h3>
+          <select class="form-select" style="width: auto;" id="overviewDate" onchange="renderOverview()">
+            <option value="today">今天</option>
+            <option value="tomorrow">明天</option>
+            <option value="week">本週</option>
+            <option value="all">全部</option>
+          </select>
+        </div>
+        <div id="overviewTimeline" style="margin-bottom: 1.5rem;"></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
+          <div style="background: var(--bg); padding: 1rem; border-radius: 8px; text-align: center;">
+            <div style="font-size: 2rem; font-weight: 700; color: var(--primary);" id="statSchedules">0</div>
+            <div style="color: var(--text-muted); font-size: 0.875rem;">行程總數</div>
+          </div>
+          <div style="background: var(--bg); padding: 1rem; border-radius: 8px; text-align: center;">
+            <div style="font-size: 2rem; font-weight: 700; color: var(--success);" id="statPending">0</div>
+            <div style="color: var(--text-muted); font-size: 0.875rem;">待處理需求</div>
+          </div>
+          <div style="background: var(--bg); padding: 1rem; border-radius: 8px; text-align: center;">
+            <div style="font-size: 2rem; font-weight: 700; color: var(--warning);" id="statThoughts">0</div>
+            <div style="color: var(--text-muted); font-size: 0.875rem;">今日想法</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">⚡ 快速新增</h3></div>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+          <button class="btn btn-primary" onclick="switchTab('requests'); document.getElementById('reqTitle').focus();">➕ 需求</button>
+          <button class="btn btn-primary" onclick="switchTab('schedules'); document.getElementById('schTitle').focus();">📅 行程</button>
+          <button class="btn btn-primary" onclick="switchTab('meetings'); document.getElementById('mtgTitle').focus();">📝 會議</button>
+          <button class="btn btn-primary" onclick="switchTab('thoughts'); document.getElementById('thoughtContent').focus();">💭 想法</button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 需求任務頁 -->
+    <div class="tab-content" id="tab-requests">
       <div class="card">
         <div class="card-header"><h3 class="card-title">➕ 新增需求 / 任務</h3></div>
         <div class="add-form">
@@ -256,6 +297,7 @@
     function renderByTable(table) {
       switch(table) {
         case 'requests': renderRequests(); break;
+        case 'overview': renderOverview(); break;
         case 'schedules': renderSchedules(); break;
         case 'meetings': renderMeetings(); break;
         case 'thoughts': renderThoughts(); break;
@@ -268,6 +310,59 @@
       document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
       document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
       document.getElementById(`tab-${tabName}`).classList.add('active');
+    }
+    
+    // 總覽頁
+    function renderOverview() {
+      const filter = document.getElementById('overviewDate').value;
+      const today = new Date().toISOString().split('T')[0];
+      let schedules = data.schedules;
+      let thoughts = data.thoughts;
+      let pending = data.requests.filter(r => r.status !== 'completed');
+      
+      // 統計數字
+      document.getElementById('statSchedules').textContent = schedules.length;
+      document.getElementById('statPending').textContent = pending.length;
+      document.getElementById('statThoughts').textContent = thoughts.filter(t => t.date === today).length;
+      
+      // 過濾時間範圍
+      if (filter === 'today') {
+        schedules = schedules.filter(s => s.start_time.startsWith(today));
+        thoughts = thoughts.filter(t => t.date === today);
+      } else if (filter === 'tomorrow') {
+        const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+        schedules = schedules.filter(s => s.start_time.startsWith(tomorrow));
+        thoughts = thoughts.filter(t => t.date === tomorrow);
+      } else if (filter === 'week') {
+        const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
+        schedules = schedules.filter(s => s.start_time >= weekAgo);
+        thoughts = thoughts.filter(t => t.date >= weekAgo);
+      }
+      
+      // 時間軸排序
+      schedules = schedules.sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+      
+      // 渲染時間軸
+      const timeline = document.getElementById('overviewTimeline');
+      if (schedules.length === 0) {
+        timeline.innerHTML = '<div class="empty-state"><p>這段時間沒有行程</p></div>';
+      } else {
+        timeline.innerHTML = schedules.map(s => `
+          <div style="display: flex; align-items: flex-start; gap: 1rem; padding: 1rem; background: var(--bg); border-radius: 8px; margin-bottom: 0.75rem; border-left: 4px solid ${s.color};">
+            <div style="min-width: 80px; text-align: center;">
+              <div style="font-weight: 600;">${formatTime(s.start_time)}</div>
+              <div style="font-size: 0.75rem; color: var(--text-muted);">${s.all_day ? '全天' : formatDate(s.start_time)}</div>
+            </div>
+            <div style="flex: 1;">
+              <div style="font-weight: 600; margin-bottom: 0.25rem;">${escapeHtml(s.title)}</div>
+              <div style="font-size: 0.875rem; color: var(--text-muted);">
+                ${s.location ? '📍 ' + escapeHtml(s.location) : ''}
+                ${s.created_by === 'hyperia' ? '| 👤 Hyperia' : '| 👥 夥伴'}
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
     }
     
     function setDefaultDates() {
